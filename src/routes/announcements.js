@@ -5,8 +5,11 @@ import { requireRole } from "../middleware/auth.js";
 
 export const announcementsRouter = Router();
 
-announcementsRouter.get("/", async (_req, res) => {
-  const announcements = await Announcement.find().sort({ date: -1 });
+// An announcement dated in the future is scheduled: HR and admins see it
+// straight away, everyone else from that date on.
+announcementsRouter.get("/", async (req, res) => {
+  const filter = ["admin", "hr"].includes(req.role) ? {} : { date: { $lte: todayISO() } };
+  const announcements = await Announcement.find(filter).sort({ date: -1 });
   res.json(announcements);
 });
 
