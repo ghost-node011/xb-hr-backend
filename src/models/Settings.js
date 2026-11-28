@@ -46,6 +46,23 @@ const settingsSchema = new mongoose.Schema(
     checkOutFromMinutes: { type: Number, default: DEFAULT_SETTINGS.checkOutFromMinutes, min: 0, max: 1439 },
     // Days of the week with no attendance (0 = Sunday).
     weeklyOffDays: { type: [Number], default: () => DEFAULT_SETTINGS.weeklyOffDays },
+    // The live Employee Handbook PDF (see HandbookChunk), or null for none:
+    // { uploadId, fileName, title, version, size, chunkCount, pageCount,
+    //   uploadedAt, uploadedBy }.
+    handbook: { type: mongoose.Schema.Types.Mixed, default: null },
+
+    // The checklist every new hire gets, editable by HR: [{ category, title,
+    // owner }]. The two welcome tasks are always added on top.
+    onboardingTemplate: {
+      type: mongoose.Schema.Types.Mixed,
+      default: () => DEFAULT_SETTINGS.onboardingTemplate,
+    },
+
+    // Departments with different weekly offs, e.g. { hr: [0, 6] }.
+    weeklyOffDaysByDepartment: {
+      type: mongoose.Schema.Types.Mixed,
+      default: () => DEFAULT_SETTINGS.weeklyOffDaysByDepartment,
+    },
 
     // How long before office start check-in opens (45 → 9:15 for 10:00).
     checkInOpensMinutesBefore: {

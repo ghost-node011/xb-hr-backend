@@ -40,8 +40,12 @@ export const DEFAULT_SETTINGS = {
   // Check-in opens this long before office starts (9:15 for a 10:00 start);
   // earlier than that is refused, not recorded.
   checkInOpensMinutesBefore: 45,
-  // Saturday and Sunday are the weekly holidays (0 = Sunday).
-  weeklyOffDays: [0, 6],
+  // Sunday is the weekly holiday (0 = Sunday); Saturday is a working day
+  // for everyone except HR, who are off on both.
+  weeklyOffDays: [0],
+  weeklyOffDaysByDepartment: { hr: [0, 6] },
+  // Filled in below from ONBOARDING_TASK_TEMPLATE (minus the welcome tasks).
+  onboardingTemplate: [],
   enforceLateCheckIn: false,
   emergencyExceptionsPerMonth: 2,
 };
@@ -93,6 +97,23 @@ export const ONBOARDING_TASK_TEMPLATE = [
   { category: "Culture", title: "Welcome kit delivered", owner: "hr" },
 ];
 
-export function buildOnboardingTasks(newHireId) {
-  return ONBOARDING_TASK_TEMPLATE.map((task) => ({ ...task, newHireId, status: "Pending" }));
+// The welcome tasks are ticked off by the new hire's welcome flow, so they're
+// always part of the checklist; the rest is HR's editable template.
+const WELCOME_TASKS = ONBOARDING_TASK_TEMPLATE.filter((t) => t.category === "Welcome");
+DEFAULT_SETTINGS.onboardingTemplate = ONBOARDING_TASK_TEMPLATE.filter((t) => t.category !== "Welcome");
+export const ONBOARDING_OWNERS = ["self", "hr", "it", "manager"];
+
+export function buildOnboardingTasks(newHireId, template = DEFAULT_SETTINGS.onboardingTemplate) {
+  return [...WELCOME_TASKS, ...template].map(({ category, title, owner }) => ({
+    category,
+    title,
+    owner,
+    newHireId,
+    status: "Pending",
+  }));
+}
+
+/** The weekdays an employee has off: their department's own, or the company's. */
+export function weeklyOffDaysFor(employee, settings) {
+  return settings.weeklyOffDaysByDepartment?.[employee?.department] ?? settings.weeklyOffDays;
 }

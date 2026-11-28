@@ -34,6 +34,8 @@ import { SavedFilter } from "./models/SavedFilter.js";
 import { Counter } from "./models/Counter.js";
 import { DayPlan } from "./models/DayPlan.js";
 import { Settings } from "./models/Settings.js";
+import { Holiday } from "./models/Holiday.js";
+import { HandbookChunk } from "./models/HandbookChunk.js";
 import { COLLECTION_PREFIX } from "./models/plugins.js";
 import { DEPARTMENT_COLOR } from "./lib/constants.js";
 import { defaultProbationEnd } from "./lib/helpers.js";
@@ -42,7 +44,7 @@ import { hashPassword, generateTempPassword } from "./lib/auth.js";
 const CREDENTIALS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "seed-credentials.local.json");
 const ALL_MODELS = [
   Employee, LeaveRequest, WfhRequest, AttendanceRecord, OnboardingTask, Kudos, Announcement, Notification,
-  Project, Issue, Comment, Sprint, SavedFilter, Counter, DayPlan, Settings,
+  Project, Issue, Comment, Sprint, SavedFilter, Counter, DayPlan, Settings, Holiday, HandbookChunk,
 ];
 
 // Shakun (founder) runs the company; Nisha (HR) reports to Shakun; Vikas

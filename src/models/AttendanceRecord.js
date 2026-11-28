@@ -20,6 +20,9 @@ const attendanceRecordSchema = new mongoose.Schema({
   earlyCheckOut: { type: Boolean, default: false },
   emergency: { type: Boolean, default: false },
   emergencyReason: { type: String, default: "" },
+  // Set when HR/admin entered or corrected the record by hand.
+  editedBy: { type: String, default: null },
+  editNote: { type: String, default: "" },
 });
 
 attendanceRecordSchema.index({ employeeId: 1, date: 1 }, { unique: true });

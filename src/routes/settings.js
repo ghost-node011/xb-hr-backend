@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { Settings, getSettings } from "../models/Settings.js";
 import { requireRole } from "../middleware/auth.js";
-import { minutesToLabel, ACCRUED_LEAVE_TYPES } from "../lib/constants.js";
+import { minutesToLabel, ACCRUED_LEAVE_TYPES, ONBOARDING_OWNERS } from "../lib/constants.js";
 
 export const settingsRouter = Router();
 
@@ -48,6 +48,39 @@ settingsRouter.patch("/", requireRole("admin", "hr"), async (req, res) => {
     settings.weeklyOffDays = [...new Set(days)].sort();
   }
 
+  // Per-department overrides, e.g. { hr: [0, 6] }; a department not listed
+  // follows weeklyOffDays.
+  if (body.weeklyOffDaysByDepartment !== undefined) {
+    const map = body.weeklyOffDaysByDepartment;
+    const valid =
+      map && typeof map === "object" && !Array.isArray(map) &&
+      Object.values(map).every((days) => Array.isArray(days) && days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6));
+    if (!valid) {
+      return res.status(400).json({ error: "weeklyOffDaysByDepartment must map departments to lists of weekdays 0–6" });
+    }
+    settings.weeklyOffDaysByDepartment = Object.fromEntries(
+      Object.entries(map).map(([dept, days]) => [dept, [...new Set(days)].sort()]),
+    );
+    settings.markModified("weeklyOffDaysByDepartment");
+  }
+
+  // The new-hire checklist template: [{ category, title, owner }].
+  if (body.onboardingTemplate !== undefined) {
+    const list = body.onboardingTemplate;
+    const valid =
+      Array.isArray(list) && list.length <= 50 &&
+      list.every((t) => t && String(t.title ?? "").trim() && String(t.category ?? "").trim() && ONBOARDING_OWNERS.includes(t.owner));
+    if (!valid) {
+      return res.status(400).json({ error: "Each onboarding task needs a category, a title and an owner (self, hr, it or manager)" });
+    }
+    settings.onboardingTemplate = list.map((t) => ({
+      category: String(t.category).trim().slice(0, 60),
+      title: String(t.title).trim().slice(0, 200),
+      owner: t.owner,
+    }));
+    settings.markModified("onboardingTemplate");
+  }
+
   for (const flag of ["leaveAllowedDuringProbation", "enforceLateCheckIn"]) {
     if (body[flag] !== undefined) settings[flag] = Boolean(body[flag]);
   }
@@ -84,8 +117,11 @@ settingsRouter.patch("/", requireRole("admin", "hr"), async (req, res) => {
 
 /** Restores every value to the shipped defaults. */
 settingsRouter.post("/reset", requireRole("admin", "hr"), async (req, res) => {
+  // The uploaded handbook isn't a policy number, so it survives a reset.
+  const { handbook } = await getSettings();
   await Settings.deleteOne({ _id: "company" });
   const settings = await getSettings();
+  settings.handbook = handbook ?? null;
   settings.updatedBy = req.employeeId;
   await settings.save();
   res.json(settings);

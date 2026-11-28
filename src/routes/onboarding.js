@@ -2,6 +2,7 @@ import { Router } from "express";
 import { OnboardingTask } from "../models/OnboardingTask.js";
 import { Employee } from "../models/Employee.js";
 import { requireRole } from "../middleware/auth.js";
+import { ONBOARDING_OWNERS } from "../lib/constants.js";
 
 export const onboardingRouter = Router();
 
@@ -46,6 +47,30 @@ onboardingRouter.patch("/:id", async (req, res) => {
   task.updatedAt = new Date();
   await task.save();
   res.json(task);
+});
+
+/** HR/admin add a task to one new hire's checklist. */
+onboardingRouter.post("/", requireRole("admin", "hr"), async (req, res) => {
+  const { newHireId, category, title, owner } = req.body ?? {};
+  if (!String(title ?? "").trim() || !String(category ?? "").trim()) {
+    return res.status(400).json({ error: "category and title are required" });
+  }
+  if (!ONBOARDING_OWNERS.includes(owner)) return res.status(400).json({ error: "owner must be self, hr, it or manager" });
+  if (!(await Employee.exists({ _id: newHireId }))) return res.status(404).json({ error: "Employee not found" });
+  const task = await OnboardingTask.create({
+    newHireId,
+    category: String(category).trim().slice(0, 60),
+    title: String(title).trim().slice(0, 200),
+    owner,
+    status: "Pending",
+  });
+  res.status(201).json(task);
+});
+
+onboardingRouter.delete("/:id", requireRole("admin", "hr"), async (req, res) => {
+  const task = await OnboardingTask.findByIdAndDelete(req.params.id).catch(() => null);
+  if (!task) return res.status(404).json({ error: "Onboarding task not found" });
+  res.status(204).end();
 });
 
 onboardingRouter.post("/:employeeId/complete", requireRole("admin", "hr"), async (req, res) => {

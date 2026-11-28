@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { LeaveRequest } from "../models/LeaveRequest.js";
 import { Employee } from "../models/Employee.js";
-import { daysBetweenInclusive, todayISO, leaveBalances, leaveYearStart } from "../lib/helpers.js";
-import { LEAVE_TYPES, LEAVE_LABELS } from "../lib/constants.js";
+import { todayISO, leaveBalances, leaveYearStart, leaveWorkingDays } from "../lib/helpers.js";
+import { LEAVE_TYPES, LEAVE_LABELS, weeklyOffDaysFor } from "../lib/constants.js";
+import { publicHolidayDates } from "../models/Holiday.js";
 import { requireRole, requireSelf } from "../middleware/auth.js";
 import { getSettings } from "../models/Settings.js";
 import { leaveRequested, leaveDecided } from "../lib/notify.js";
@@ -41,7 +42,16 @@ leaveRouter.post("/", requireSelf("employeeId"), async (req, res) => {
     });
   }
 
-  const days = daysBetweenInclusive(startDate, endDate);
+  // Weekly offs and public holidays inside the range aren't leave days.
+  const days = leaveWorkingDays(
+    startDate,
+    endDate,
+    weeklyOffDaysFor(employee, settings),
+    await publicHolidayDates(startDate, endDate),
+  );
+  if (days === 0) {
+    return res.status(400).json({ error: "Those dates are all weekly offs or holidays — no leave needed." });
+  }
 
   // Available this year — accrued to date for monthly types, so you can't
   // spend leave you haven't earned yet. Pending requests are counted too,

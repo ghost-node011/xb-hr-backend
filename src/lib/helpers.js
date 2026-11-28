@@ -160,7 +160,37 @@ export function leaveBalances(employee, requests, asOf = todayISO(), settings = 
       used: usedBetween(requests, type, yearStart, yearEnd),
     };
   }
+
+  // HR's manual corrections for this leave year (see Employee.leaveAdjustments).
+  for (const adj of employee.leaveAdjustments ?? []) {
+    const balance = balances[adj.leaveType];
+    if (!balance || adj.leaveYear !== yearStart) continue;
+    if (adj.kind === "used") balance.used = round1(balance.used + adj.days);
+    else balance.quota = round1(Math.max(0, balance.quota + adj.days));
+  }
   return balances;
+}
+
+/** Every ISO date from `startIso` to `endIso`, inclusive. */
+export function datesBetween(startIso, endIso) {
+  const dates = [];
+  const d = new Date(startIso + "T00:00:00Z");
+  const end = new Date(endIso + "T00:00:00Z");
+  while (d <= end) {
+    dates.push(d.toISOString().slice(0, 10));
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
+  return dates;
+}
+
+/**
+ * The days a leave request actually costs: the dates in the range that are
+ * neither one of the employee's weekly offs nor a public holiday.
+ */
+export function leaveWorkingDays(startIso, endIso, offDays, holidayDates) {
+  return datesBetween(startIso, endIso).filter(
+    (iso) => !offDays.includes(new Date(iso + "T00:00:00Z").getUTCDay()) && !holidayDates.has(iso),
+  ).length;
 }
 
 // --- Probation -----------------------------------------------------------------

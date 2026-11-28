@@ -40,7 +40,9 @@ secret, and is never committed.
 
 Casual and sick leave build up at 1 day a month each (12 a year), emergency
 leave at half a day (6 a year). Leave can be taken during probation; unused
-leave doesn't carry over. All of it is editable by HR in Settings — the
+leave doesn't carry over. A leave request costs only working days: the
+person's weekly offs (Sunday; Saturday and Sunday for HR) and public
+holidays in the range are free. All of it is editable by HR in Settings — the
 values in `src/lib/constants.js` are only the defaults for a fresh install.
 
 ## API
@@ -71,6 +73,11 @@ to update.
 | Saved filters | `GET /filters`, `POST /filters` (`{name, query, shared}`), `DELETE /filters/:id` |
 | Uploads | `GET /uploads/signature` — a signed Cloudinary upload; the browser uploads directly, then attaches the result to an issue or comment |
 | My Day | `GET /work/day` (`?employeeId&date`), `POST /work/day/plan` (`{overview, projectKey?}` — without a project the AI files each task into the right one), `POST /work/day/close` (`{summary}`), `GET /work/performance` (`?employeeId&days`) — viewing someone else needs to be their manager or HR/admin |
+
+| HR tools | `PATCH /employees/:id` (edit details; HR can't touch admins), `POST /employees/:id/reset-password` (→ one-time `tempPassword`), `POST /employees/:id/leave-adjustments` (`{type, kind: "used" \| "quota", days, reason}`), `DELETE /employees/:id/leave-adjustments/:adjId`, `PUT|DELETE /attendance/:employeeId/:date` (`{status, checkIn, checkOut, note}`, times as `HH:MM`) |
+| Holidays | `GET /holidays?year=`, `POST /holidays` (`{date, name, optional}`), `PATCH /holidays/:id`, `DELETE /holidays/:id` — public holidays close check-in and aren't counted as leave days |
+| Handbook | `GET /handbook`, `GET /handbook/chunks/:i`, `POST /handbook/uploads` → `PUT /handbook/uploads/:id/:i` (raw bytes, ≤4 MB each) → `POST /handbook/uploads/:id/complete`, `DELETE /handbook` — stored in `xb_handbookchunks` so no request exceeds Vercel's 4.5 MB limit |
+| Onboarding | `POST /onboarding-tasks` (`{newHireId, category, title, owner}`), `DELETE /onboarding-tasks/:id`; the new-hire template is `onboardingTemplate` in settings |
 
 `GET /health` returns `{ ok: true }` for uptime checks.
 

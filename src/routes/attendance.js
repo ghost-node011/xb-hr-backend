@@ -1,9 +1,10 @@
 import { Router } from "express";
 import { AttendanceRecord } from "../models/AttendanceRecord.js";
 import { todayISO, nowTime, nowMinutes, monthBounds } from "../lib/helpers.js";
-import { requireSelf } from "../middleware/auth.js";
+import { requireRole, requireSelf } from "../middleware/auth.js";
+import { Holiday } from "../models/Holiday.js";
 import { Employee } from "../models/Employee.js";
-import { minutesToLabel } from "../lib/constants.js";
+import { minutesToLabel, weeklyOffDaysFor } from "../lib/constants.js";
 import { getSettings } from "../models/Settings.js";
 import { wfhRequested } from "../lib/notify.js";
 
@@ -26,13 +27,15 @@ attendanceRouter.get("/", async (_req, res) => {
 async function checkInToday(employeeId, status) {
   const date = todayISO();
   const minutes = nowMinutes();
-  const [settings, employee] = await Promise.all([getSettings(), Employee.findById(employeeId, { policyExempt: 1 }).lean()]);
-  const { checkInByMinutes, checkInOpensMinutesBefore, checkOutFromMinutes, enforceLateCheckIn, weeklyOffDays } = settings;
+  const [settings, employee] = await Promise.all([getSettings(), Employee.findById(employeeId, { policyExempt: 1, department: 1 }).lean()]);
+  const { checkInByMinutes, checkInOpensMinutesBefore, checkOutFromMinutes, enforceLateCheckIn } = settings;
   if (!employee?.policyExempt) {
     const weekday = new Date(date + "T00:00:00Z").getUTCDay();
-    if (weeklyOffDays.includes(weekday)) {
+    if (weeklyOffDaysFor(employee, settings).includes(weekday)) {
       return { error: "Today is a weekly holiday — no attendance to mark." };
     }
+    const holiday = await Holiday.findOne({ date, optional: false }).lean();
+    if (holiday) return { error: `Today is a holiday (${holiday.name}) — no attendance to mark.` };
     const opensAt = checkInByMinutes - checkInOpensMinutesBefore;
     if (minutes < opensAt) {
       return { error: `Check-in opens at ${minutesToLabel(opensAt)}. Office starts at ${minutesToLabel(checkInByMinutes)}.` };
@@ -140,4 +143,64 @@ attendanceRouter.post("/emergency", requireSelf("employeeId"), async (req, res) 
   await record.save();
 
   res.json(record);
+});
+
+const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+const toMinutes = (hhmm) => {
+  const m = TIME.exec(String(hhmm ?? ""));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+
+/**
+ * HR/admin enter or correct anyone's attendance for a day: status plus
+ * optional check-in/check-out times ("HH:MM", 24-hour). Late/early flags
+ * and hours are worked out from the times, the same way check-in and
+ * check-out do, and the record notes who edited it and why.
+ */
+attendanceRouter.put("/:employeeId/:date", requireRole("admin", "hr"), async (req, res) => {
+  const { employeeId, date } = req.params;
+  const { status, checkIn, checkOut, note } = req.body ?? {};
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: "date must be YYYY-MM-DD" });
+  if (!["Present", "WFH", "Half Day", "Absent", "Leave"].includes(status)) {
+    return res.status(400).json({ error: "status must be Present, WFH, Half Day, Absent or Leave" });
+  }
+  if (!(await Employee.exists({ _id: employeeId }))) return res.status(404).json({ error: "Employee not found" });
+
+  const working = ["Present", "WFH", "Half Day"].includes(status);
+  const inMinutes = working && checkIn ? toMinutes(checkIn) : null;
+  const outMinutes = working && checkOut ? toMinutes(checkOut) : null;
+  if (working && checkIn && inMinutes == null) return res.status(400).json({ error: "checkIn must be HH:MM" });
+  if (working && checkOut && outMinutes == null) return res.status(400).json({ error: "checkOut must be HH:MM" });
+  if (inMinutes != null && outMinutes != null && outMinutes <= inMinutes) {
+    return res.status(400).json({ error: "Check-out must be after check-in" });
+  }
+
+  const settings = await getSettings();
+  const record = await AttendanceRecord.findOneAndUpdate(
+    { employeeId, date },
+    {
+      $set: {
+        status,
+        checkIn: inMinutes != null ? minutesToLabel(inMinutes) : null,
+        checkInMinutes: inMinutes,
+        checkOut: outMinutes != null ? minutesToLabel(outMinutes) : null,
+        checkOutMinutes: outMinutes,
+        hours: inMinutes != null && outMinutes != null ? Math.round(((outMinutes - inMinutes) / 60) * 10) / 10 : 0,
+        lateCheckIn: Boolean(settings.enforceLateCheckIn && inMinutes != null && inMinutes > settings.checkInByMinutes),
+        earlyCheckOut: status !== "Half Day" && outMinutes != null && outMinutes < settings.checkOutFromMinutes,
+        editedBy: req.employeeId,
+        editNote: String(note ?? "").trim().slice(0, 500),
+      },
+      $setOnInsert: { employeeId, date },
+    },
+    { new: true, upsert: true, runValidators: true },
+  );
+  res.json(record);
+});
+
+/** HR/admin remove a day's record entirely (e.g. one entered by mistake). */
+attendanceRouter.delete("/:employeeId/:date", requireRole("admin", "hr"), async (req, res) => {
+  const { deletedCount } = await AttendanceRecord.deleteOne({ employeeId: req.params.employeeId, date: req.params.date });
+  if (!deletedCount) return res.status(404).json({ error: "No attendance record for that day" });
+  res.status(204).end();
 });

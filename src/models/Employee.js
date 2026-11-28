@@ -1,6 +1,17 @@
 import mongoose from "mongoose";
 import { withIdJSON, collectionName } from "./plugins.js";
 
+const leaveAdjustmentSchema = new mongoose.Schema({
+  leaveType: { type: String, required: true },
+  kind: { type: String, enum: ["used", "quota"], required: true },
+  days: { type: Number, required: true },
+  leaveYear: { type: String, required: true },
+  reason: { type: String, default: "" },
+  by: { type: String, default: null },
+  at: { type: Date, default: Date.now },
+});
+withIdJSON(leaveAdjustmentSchema);
+
 const employeeSchema = new mongoose.Schema(
   {
     // Slug (e.g. "shakun-bansal") used as the primary key, matching the
@@ -27,6 +38,11 @@ const employeeSchema = new mongoose.Schema(
     // (probation, notice, balance, stretch) don't block it, so every flow
     // can be tried at any time. Set by an admin; never for a real employee.
     policyExempt: { type: Boolean, default: false },
+    // HR's manual corrections to leave balances, e.g. leave taken before the
+    // portal existed. `kind: "used"` adds to the days used; `kind: "quota"`
+    // credits (or, if negative, deducts) available days. Each applies to the
+    // leave year that starts on `leaveYear`.
+    leaveAdjustments: { type: [leaveAdjustmentSchema], default: [] },
     location: { type: String, default: "" },
     employmentType: { type: String, default: "Full-time" },
     status: { type: String, enum: ["Active", "Onboarding"], default: "Active" },
